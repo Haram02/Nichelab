@@ -19,6 +19,12 @@ test('search card uses its declared listing identity even when nested links poin
  const result=core.cardTarget(anchor,()=> '999');assert.equal(result.card,card);assert.equal(result.id,'123');
  assert.equal(core.matchesListing(data,'999'),false);assert.equal(core.matchesListing(data,'123'),true);
 });
+test('visible listing review total accepts the item-review section only',()=>{
+ const section={textContent:'Reviews for this item 4.9 (1,234 reviews)',parentElement:null};
+ const heading={parentElement:section};
+ assert.equal(core.visiblePageReviewCount({querySelector:selector=>selector==='[data-reviews-section-heading]'?heading:null}),1234);
+ assert.equal(core.visiblePageReviewCount({querySelector:()=>null}),null);
+});
 // Run the real content script with a small DOM fixture, not a browser emulator.
 async function mount({listing=false,method='reviews_plus_favorites',duplicate=false,pageReviews=[]}={}){
  const roots=[],elements=new Map(),requests=[];let receive,changed,resolveSettings;
