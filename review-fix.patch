@@ -1,0 +1,98 @@
+--- br/Nichelab-codex-verify-review-counts-on-search-cards/niche-lab-source/extension/content-core.js	2026-11-29 14:06:25.000000000 +0000
++++ Nichelab-main/niche-lab-source/extension/content-core.js	2026-11-29 15:19:32.865904015 +0000
+@@ -22,13 +22,35 @@
+   }
+   return counts.size===1?counts.values().next().value:null;
+  }
++ // True when the page declares this listing as a Product. Etsy omits aggregateRating for
++ // listings with no reviews, so "Product found, no rating" must NOT fall through to page text.
++ function pageHasListingProduct(scripts,id,listingFromURL){
++  for(const script of scripts){
++   try{
++    const data=JSON.parse(script.textContent);
++    for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
++     if(item?.['@type']==='Product'&&typeof item.url==='string'&&listingFromURL(item.url)===String(id))return true;
++    }
++   }catch{continue}
++  }
++  return false;
++ }
+  function visiblePageReviewCount(root){
+   const heading=root.querySelector('[data-reviews-section-heading]');
+-  for(let section=heading?.parentElement,depth=0;section&&depth<4;section=section.parentElement,depth++){
+-   const match=section.textContent.match(/\(([\d,]+)\s+reviews?\)/i);
+-   if(!match)continue;
+-   const count=Number(match[1].replaceAll(',',''));
+-   if(Number.isSafeInteger(count)&&count>=0)return count;
++  if(!heading)return null;
++  const shopBlock=/(?:reviews?\s+(?:for|of)\s+this\s+shop|shop\s+reviews?)/i;
++  // Stay inside the item-review section. Climbing higher reaches the shop-review block,
++  // which is how a listing with no reviews ended up showing the shop's total.
++  for(let section=heading.parentElement,depth=0;section&&depth<2;section=section.parentElement,depth++){
++   const text=section.textContent||'';
++   if(shopBlock.test(text))return null;
++   const counts=new Set();
++   for(const m of text.matchAll(/\(([\d,]+)\s+reviews?\)/gi)){
++    const count=Number(m[1].replaceAll(',',''));
++    if(Number.isSafeInteger(count)&&count>=0)counts.add(count);
++   }
++   if(counts.size===1)return counts.values().next().value;
++   if(counts.size>1)return null;
+   }
+   return null;
+  }
+@@ -65,5 +87,5 @@
+   const source=model.source?.startsWith('Etsy API listing reviews')?' Etsy API count; public total unverified.':'';
+   return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).${source}`;
+  }
+- globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,visiblePageReviewCount,withPageReviewCount};
++ globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,pageHasListingProduct,visiblePageReviewCount,withPageReviewCount};
+ })();
+--- br/Nichelab-codex-verify-review-counts-on-search-cards/niche-lab-source/extension/content.js	2026-11-29 14:06:25.000000000 +0000
++++ Nichelab-main/niche-lab-source/extension/content.js	2026-11-29 15:19:32.866430671 +0000
+@@ -14,8 +14,13 @@
+  const settingsReady=chrome.storage.local.get({automaticMetrics:true,lifetimeMethod:core.defaultMethod});
+  let detectedListingReviewCount=null,lastListingData=null;
+  function publicReviewCount(id){
+-  const metadataCount=core.pageReviewCount(document.querySelectorAll('script[type="application/ld+json"]'),id,listingFromURL);
+-  return metadataCount??core.visiblePageReviewCount(document);
++  const scripts=document.querySelectorAll('script[type="application/ld+json"]');
++  const metadataCount=core.pageReviewCount(scripts,id,listingFromURL);
++  if(metadataCount!==null)return metadataCount;
++  // Listing is declared but has no rating (no item reviews): keep the server's verified count,
++  // never read page text that may belong to the shop.
++  if(core.pageHasListingProduct(scripts,id,listingFromURL))return null;
++  return core.visiblePageReviewCount(document);
+  }
+  function withPublicReviews(data,id,cardReviewCount=null){
+   const count=listingFromURL(location.href)===String(id)?publicReviewCount(id):cardReviewCount;
+--- br/Nichelab-codex-verify-review-counts-on-search-cards/niche-lab-source/extension-content.test.mjs	2026-11-29 14:06:25.000000000 +0000
++++ Nichelab-main/niche-lab-source/extension-content.test.mjs	2026-11-29 15:19:38.732907818 +0000
+@@ -89,3 +89,27 @@
+  assert.match(html,/82 reviews × 4/);
+  assert.match(html,/<strong>470<\/strong>/);
+ });
++
++test('listing with no item reviews never falls back to the shop review total',()=>{
++ const el=(textContent,parentElement=null)=>({textContent,parentElement});
++ // Item section is empty; its ancestor also holds the shop block "(1,234 reviews)".
++ const outer=el('Reviews for this shop 4.9 (1,234 reviews)');
++ const itemSection=el('Reviews for this item',outer);
++ const heading={parentElement:itemSection};
++ const root={querySelector:s=>s==='[data-reviews-section-heading]'?heading:null};
++ assert.equal(core.visiblePageReviewCount(root),null);
++ // Two different totals in reach is ambiguous, so no count is returned.
++ const mixed=el('Reviews for this item (3 reviews) (1,234 reviews)');
++ assert.equal(core.visiblePageReviewCount({querySelector:()=>({parentElement:mixed})}),null);
++ // The genuine item total still works.
++ const item=el('Reviews for this item 4.9 (36 reviews)');
++ assert.equal(core.visiblePageReviewCount({querySelector:()=>({parentElement:item})}),36);
++});
++test('Product block without aggregateRating is detected so page text is not used',()=>{
++ const url=v=>v.match(/listing\/(\d+)/)?.[1]||null;
++ const noRating=[{textContent:JSON.stringify({'@type':'Product',url:'https://www.etsy.com/listing/123'})}];
++ assert.equal(core.pageReviewCount(noRating,123,url),null);
++ assert.equal(core.pageHasListingProduct(noRating,123,url),true);
++ assert.equal(core.pageHasListingProduct(noRating,999,url),false);
++ assert.equal(core.pageHasListingProduct([],123,url),false);
++});
