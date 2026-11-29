@@ -16,6 +16,15 @@ export async function pacedFetch(url,options){
 export function normalize(r,shop){const age=r.original_creation_timestamp?Math.max(0,(Date.now()/1000-r.original_creation_timestamp)/86400):null;return{listing_id:r.listing_id,shop_id:r.shop_id??null,title:r.title,price:r.price?.divisor?r.price.amount/r.price.divisor:null,currency:r.price?.currency_code,age_days:age===null?null:Math.round(age*100)/100,favorites:r.num_favorers??null,quantity:r.quantity??null,views:r.views??null,shop_sales:shop?.transaction_sold_count??null,trend_velocity:age===null||r.num_favorers==null?null:Math.round(r.num_favorers/Math.max(age,1)*100)/100,tags:r.tags||[],listing_type:r.listing_type??null,demo:false}}
 export function createEtsyClient(env){
  let upstreamCalls=0;const client={quota:null};
+ client.getPublicListingHTML=async id=>{
+  if(!/^\d+$/.test(String(id)))throw Error('Invalid Etsy listing ID.');
+  const response=await fetch(`https://www.etsy.com/listing/${id}`,{
+   headers:{Accept:'text/html'},signal:AbortSignal.timeout(3000),
+   cf:{cacheEverything:true,cacheTtlByStatus:{'200-299':900,'300-599':0}}
+  });
+  if(!response.ok)throw Error('Etsy’s public listing page is unavailable.');
+  return response.text();
+ };
  client.get=async(path,{ttl=300000,fresh=false}={})=>{
   if(!env.ETSY_KEYSTRING||!env.ETSY_SHARED_SECRET){const e=Error('Etsy credentials are not configured.');e.status=503;throw e}
   const key=env.ETSY_KEYSTRING+':'+path,cached=cache.get(key);if(!fresh&&cached&&cached.expires>Date.now())return cached.data;

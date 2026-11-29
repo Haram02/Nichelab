@@ -19,7 +19,8 @@
   const model=selectModel(data,method),reviews=model?.inputs?.listing_all_reviews,favorites=model?.inputs?.listing_favorites;
   if(model?.lifetime?.estimate==null)return model?.reason||'Insufficient evidence for this formula.';
   const formula=model.active_method===defaultMethod?`${reviews} reviews × 4 + ${favorites} favorites ÷ 4`:`${reviews} reviews × 4`;
-  return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).`;
+  const source=model.source?.startsWith('Etsy API listing reviews')?' Etsy API count; public total unverified.':'';
+  return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).${source}`;
  }
  globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod};
 })();
