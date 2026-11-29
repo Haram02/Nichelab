@@ -12,7 +12,7 @@
     const data=JSON.parse(script[1]);
     for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
      const type=item?.['@type'],product=type==='Product'||Array.isArray(type)&&type.includes('Product');
-     const count=item?.aggregateRating?.reviewCount;
+     const count=item?.aggregateRating==null?0:item.aggregateRating.reviewCount;
      if(product&&listingID(item.url)===String(id)&&Number.isSafeInteger(count)&&count>=0)counts.add(count);
     }
    }catch{continue}

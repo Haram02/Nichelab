@@ -3,6 +3,9 @@
  const defaultMethod='reviews_plus_favorites';
  function selectModel(data,method=defaultMethod){
   const model=data?.sales_estimate;if(!model)return null;
+  if(model.inputs?.listing_all_reviews===0){
+   return {...model,lifetime:null,days_7:null,days_30:null,reason:'Etsy shows zero item reviews.'};
+  }
   const user=method!=='reviews_only';
   return {...model,active_method:user?defaultMethod:'reviews_only',
    lifetime:(user?model.comparisons?.user_formula:model.comparisons?.reviews_only)||null,
@@ -19,56 +22,24 @@
     const data=JSON.parse(script.textContent);
     for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
      if(!isProductType(item)||typeof item.url!=='string'||listingFromURL(item.url)!==String(id))continue;
-     const count=item.aggregateRating?.reviewCount;
+     const count=item.aggregateRating==null?0:item.aggregateRating.reviewCount;
      if(Number.isSafeInteger(count)&&count>=0)counts.add(count);
     }
    }catch{continue}
   }
   return counts.size===1?counts.values().next().value:null;
  }
- // True when the page declares this listing as a Product. Etsy omits aggregateRating for
- // listings with no reviews, so "Product found, no rating" must NOT fall through to page text.
- function pageHasListingProduct(scripts,id,listingFromURL){
-  for(const script of scripts){
-   try{
-    const data=JSON.parse(script.textContent);
-    for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
-     if(isProductType(item)&&typeof item.url==='string'&&listingFromURL(item.url)===String(id))return true;
-    }
-   }catch{continue}
-  }
-  return false;
- }
  function visiblePageReviewCount(root){
   const heading=root.querySelector('[data-reviews-section-heading]');
-  if(!heading)return null;
+  if(!heading||!/reviews?\s+(?:for|of)\s+this\s+item/i.test(heading.textContent||''))return null;
   const shopBlock=/(?:reviews?\s+(?:for|of)\s+this\s+shop|shop\s+reviews?)/i;
   // Stay inside the item-review section. Climbing higher reaches the shop-review block,
   // which is how a listing with no reviews ended up showing the shop's total.
-  for(let section=heading.parentElement,depth=0;section&&depth<2;section=section.parentElement,depth++){
-   const text=section.textContent||'';
-   if(shopBlock.test(text))return null;
-   const counts=new Set();
-   for(const m of text.matchAll(/\(([\d,]+)\s+reviews?\)/gi)){
-    const count=Number(m[1].replaceAll(',',''));
-    if(Number.isSafeInteger(count)&&count>=0)counts.add(count);
-   }
-   if(counts.size===1)return counts.values().next().value;
-   if(counts.size>1)return null;
-  }
-  return null;
- }
- // Extract a listing card's own review count on search/main/shop grids without
- // matching shop-level review summaries.
- function cardReviewCount(card){
-  if(!card)return null;
-  const text=(card.textContent||'').replace(/\s+/g,' ');
-  if(/(?:reviews?\s+(?:for|of)\s+this\s+shop|shop\s+reviews?)/i.test(text))return null;
+  const text=heading.parentElement?.textContent||'';
+  if(shopBlock.test(text))return null;
   const counts=new Set();
-  for(const m of text.matchAll(/(?:\(\s*([\d,]+)\s*\)|([\d,]+)\s+reviews?)/gi)){
-   const raw=(m[1]||m[2]||'').replaceAll(',','');
-   if(!raw)continue;
-   const count=Number(raw);
+  for(const match of text.matchAll(/\(([\d,]+)\s+reviews?\)/gi)){
+   const count=Number(match[1].replaceAll(',',''));
    if(Number.isSafeInteger(count)&&count>=0)counts.add(count);
   }
   return counts.size===1?counts.values().next().value:null;
@@ -106,5 +77,5 @@
   const source=model.source?.startsWith('Etsy API listing reviews')?' Etsy API count; public total unverified.':'';
   return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).${source}`;
  }
- globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,cardReviewCount,evidence,defaultMethod,pageReviewCount,pageHasListingProduct,visiblePageReviewCount,withPageReviewCount};
+ globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,visiblePageReviewCount,withPageReviewCount};
 })();
