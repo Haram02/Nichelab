@@ -20,7 +20,7 @@ test('search card uses its declared listing identity even when nested links poin
  assert.equal(core.matchesListing(data,'999'),false);assert.equal(core.matchesListing(data,'123'),true);
 });
 // Run the real content script with a small DOM fixture, not a browser emulator.
-async function mount({listing=false,method='reviews_plus_favorites',duplicate=false}={}){
+async function mount({listing=false,method='reviews_plus_favorites',duplicate=false,pageReviews=[]}={}){
  const roots=[],elements=new Map(),requests=[];let receive,changed,resolveSettings;
  const settings=new Promise(r=>{resolveSettings=r});
  function element(){return{style:{},dataset:{},isConnected:true,append(){},remove(){this.isConnected=false},getAttribute(){return null},closest(){return null},querySelector(){return null},attachShadow(){const button={addEventListener(){}};const root={innerHTML:'',querySelector:()=>button,getElementById:()=>button};roots.push(root);return root}}}
@@ -30,7 +30,7 @@ async function mount({listing=false,method='reviews_plus_favorites',duplicate=fa
  nested.getAttribute=card.getAttribute;
  const nestedAnchor={...anchor,closest:s=>s==='[data-listing-id]'?nested:null};
  const title={insertAdjacentElement:(where,node)=>elements.set(node.id,node)};
- const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:()=>title,querySelectorAll:()=>duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
+ const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:()=>title,querySelectorAll:selector=>selector.startsWith('script')?pageReviews:duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
  const chrome={runtime:{id:'test',sendMessage:async m=>{requests.push(m);return{ok:true,data}},onMessage:{addListener:f=>{receive=f}}},storage:{local:{get:()=>settings},onChanged:{addListener:f=>{changed=f}}}};
  const context=vm.createContext({document,chrome,location:{href:listing?'https://www.etsy.com/listing/123/item':'https://www.etsy.com/search?q=item'},URL,Date,console,setTimeout,setInterval:()=>{},IntersectionObserver:class{constructor(f){this.f=f}observe(target){this.f([{target,isIntersecting:true}])}unobserve(){}},MutationObserver:class{observe(){}}});
  vm.runInContext(fs.readFileSync('extension/content-core.js','utf8'),context);vm.runInContext(fs.readFileSync('extension/content.js','utf8'),context);
@@ -60,4 +60,18 @@ test('one inline panel per listing and the published date appears in the panel',
   const date=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(data.listing.published_at));
   assert.ok(panels[0].innerHTML.includes('<strong>'+date+'</strong>'));
  }
+});
+
+test('open Etsy listing corrects the server count using matching product metadata',async()=>{
+ const metadata=(id,count)=>({textContent:JSON.stringify({
+  '@type':'Product',url:'https://www.etsy.com/listing/'+id,aggregateRating:{reviewCount:count}
+ })});
+ const pageReviews=[metadata(999,42),metadata(123,82)];
+ const listing=await mount({listing:true,pageReviews});
+ const listingHTML=listing.roots.map(root=>root.innerHTML).join('');
+ assert.match(listingHTML,/82 reviews × 4/);
+ assert.match(listingHTML,/<strong>470<\/strong>/);
+ assert.match(listingHTML,/Recent estimates are unavailable/);
+ const search=await mount({pageReviews});
+ assert.match(search.roots.map(root=>root.innerHTML).join(''),/36 reviews × 4/);
 });
