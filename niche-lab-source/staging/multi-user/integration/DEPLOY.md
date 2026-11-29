@@ -46,7 +46,7 @@ Keep public sign-ups disabled. Keep the Site URL and allowed redirect origin set
 
 ## 6. Install the MEMBER extension
 
-While signed into the new portal, download `/downloads/niche-lab-etsy-extension.zip`. It is version 1.4.0 named `Niche Lab · Members`. Disable/remove the old 1.3.x extension first to avoid competing overlays. Extract the ZIP, load the extracted folder through chrome://extensions in developer mode, and refresh all Etsy and portal tabs. Each person uses their own browser profile and signs in to the new portal. Keep a portal tab available as the session bridge.
+While signed into the new portal, download `/downloads/niche-lab-etsy-extension.zip`. It is version 1.4.4 named `Niche Lab · Members`. Disable/remove the old 1.3.x extension first to avoid competing overlays. Extract the ZIP, load the extracted folder through chrome://extensions in developer mode, and refresh all Etsy and portal tabs. Each person uses their own browser profile and signs in to the new portal. Keep a portal tab available as the session bridge.
 
 The extension uses server-set HttpOnly session cookies through same-origin requests. It packages no API or service-role secrets. In-memory result TTL caching is disabled to avoid reusing a different member's private tracking data. Re-login and refresh tabs if another person's old overlay remains visible.
 
