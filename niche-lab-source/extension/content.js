@@ -17,14 +17,11 @@
   const scripts=document.querySelectorAll('script[type="application/ld+json"]');
   const metadataCount=core.pageReviewCount(scripts,id,listingFromURL);
   if(metadataCount!==null)return metadataCount;
-  // Listing is declared but has no rating (no item reviews): keep the server's verified count,
-  // never read page text that may belong to the shop.
-  if(core.pageHasListingProduct(scripts,id,listingFromURL))return null;
   return core.visiblePageReviewCount(document);
  }
- function withPublicReviews(data,id,cardReviewCount=null){
+ function withPublicReviews(data,id){
   const pageCount=listingFromURL(location.href)===String(id)?publicReviewCount(id):null;
-  const count=pageCount!==null?pageCount:cardReviewCount;
+  const count=pageCount??[...states].find(state=>state.id===String(id)&&state.host.isConnected)?.publicReviewCount;
   return core.withPageReviewCount(data,count);
  }
  function chosen(data){return core.selectModel(data,lifetimeMethod)}
@@ -51,7 +48,7 @@
   if(listingFromURL(location.href)===state.id||state.publicReviewLoaded||state.publicReviewPending)return;
   state.publicReviewPending=true;window.dispatchEvent(new CustomEvent('niche-lab-public-review-request',{detail:{id:state.id}}));
  }
- function updateInline(id,raw){if(!core.matchesListing(raw,id))return;for(const state of states){if(state.id!==String(id)||!state.host.isConnected)continue;state.done=true;state.failed=false;state.data=raw;state.loadedAt=Date.now();const corrected=withPublicReviews(raw,id,state.publicReviewCount),data={...corrected,sales_estimate:chosen(corrected)};const r=data.listing,w=data.weekly;inlineShell(state,`<div class="inline-head"><span>NICHE LAB</span><span>${data.tracked?'TRACKED':'PUBLIC DATA'}</span></div><div class="auto-metrics"><div><small>Est. lifetime sales</small><strong>${data.sales_estimate?.lifetime?.estimate==null?'—':num(data.sales_estimate.lifetime.estimate)}</strong></div><div><small>Est. sales · 7d*</small><strong>${data.sales_estimate?.days_7?.estimate==null?'—':num(data.sales_estimate.days_7.estimate)}</strong></div><div><small>Est. sales · 30d*</small><strong>${data.sales_estimate?.days_30?.estimate==null?'—':num(data.sales_estimate.days_30.estimate)}</strong></div><div><small>Favorites · public</small><strong>${num(r.favorites)}</strong></div><div><small>Shop sales · total</small><strong>${num(r.shop_sales)}</strong></div><div><small>Stock remaining</small><strong>${num(r.quantity)}</strong></div><div><small>Published date</small><strong>${esc(formatPublishedDate(r.published_at))}</strong></div></div><p class="inline-note">${esc(core.evidence(corrected,lifetimeMethod))}<br>Listing ${esc(id)} · Review cutoff: ${esc(raw.sales_estimate?.as_of||'unavailable')}</p><p class="inline-note"><b>${esc(data.sales_estimate?.formula)}; unvalidated.</b> * Recent figures use review dates, not purchase dates. ${data.sales_estimate?.reason?esc(data.sales_estimate.reason):'30d sensitivity: '+estimateRange(data.sales_estimate?.days_30)+' (assumed 2–8 purchases per review).'}</p><div class="inline-actions"><button class="details">Details</button><button class="track">${data.tracked?'Refresh tracking':'Track daily'}</button><button class="reload">Refresh</button></div>`);
+ function updateInline(id,raw){if(!core.matchesListing(raw,id))return;for(const state of states){if(state.id!==String(id)||!state.host.isConnected)continue;state.done=true;state.failed=false;state.data=raw;state.loadedAt=Date.now();const corrected=withPublicReviews(raw,id),data={...corrected,sales_estimate:chosen(corrected)};const r=data.listing,w=data.weekly;inlineShell(state,`<div class="inline-head"><span>NICHE LAB</span><span>${data.tracked?'TRACKED':'PUBLIC DATA'}</span></div><div class="auto-metrics"><div><small>Est. lifetime sales</small><strong>${data.sales_estimate?.lifetime?.estimate==null?'—':num(data.sales_estimate.lifetime.estimate)}</strong></div><div><small>Est. sales · 7d*</small><strong>${data.sales_estimate?.days_7?.estimate==null?'—':num(data.sales_estimate.days_7.estimate)}</strong></div><div><small>Est. sales · 30d*</small><strong>${data.sales_estimate?.days_30?.estimate==null?'—':num(data.sales_estimate.days_30.estimate)}</strong></div><div><small>Favorites · public</small><strong>${num(r.favorites)}</strong></div><div><small>Shop sales · total</small><strong>${num(r.shop_sales)}</strong></div><div><small>Stock remaining</small><strong>${num(r.quantity)}</strong></div><div><small>Published date</small><strong>${esc(formatPublishedDate(r.published_at))}</strong></div></div><p class="inline-note">${esc(core.evidence(corrected,lifetimeMethod))}<br>Listing ${esc(id)} · Review cutoff: ${esc(raw.sales_estimate?.as_of||'unavailable')}</p><p class="inline-note"><b>${esc(data.sales_estimate?.formula)}; unvalidated.</b> * Recent figures use review dates, not purchase dates. ${data.sales_estimate?.reason?esc(data.sales_estimate.reason):'30d sensitivity: '+estimateRange(data.sales_estimate?.days_30)+' (assumed 2–8 purchases per review).'}</p><div class="inline-actions"><button class="details">Details</button><button class="track">${data.tracked?'Refresh tracking':'Track daily'}</button><button class="reload">Refresh</button></div>`);
  state.root.querySelector('.details').onclick=e=>{e.preventDefault();e.stopPropagation();analyze(state.id)};
  state.root.querySelector('.reload').onclick=e=>{e.preventDefault();e.stopPropagation();queueState(state,true)};
  state.root.querySelector('.track').onclick=async e=>{e.preventDefault();e.stopPropagation();const button=e.currentTarget;button.disabled=true;button.textContent='Saving…';try{const result=await message('NL_TRACK',state.id);if(result?.ok)updateInline(state.id,result.data);else inlineError(state,result?.error||'Could not save tracking.',result?.code)}catch(error){inlineError(state,error.message)}finally{button.disabled=false}};
@@ -83,9 +80,7 @@
   }
   for(const [id,card] of cards){
    let badge=card.querySelector(':scope > [data-niche-lab-badge]');if(badge?.dataset.nicheLabBadge===id)continue;badge?.remove();badge=document.createElement('div');badge.dataset.nicheLabBadge=id;badge.style.cssText='display:block;position:relative;z-index:2;margin:6px 0 10px;';card.append(badge);
-   const seededCount=core.cardReviewCount(card);
-   const cardState=makeInline(badge,id);
-   if(seededCount!==null){cardState.publicReviewCount=seededCount;cardState.publicReviewLoaded=true}
+   makeInline(badge,id);
   }
  }
  function refreshPublicReviewCount(){
@@ -97,7 +92,7 @@
  }
  settingsReady.then(value=>{automatic=value.automaticMetrics;lifetimeMethod=value.lifetimeMethod;for(const state of states){state.host.style.display=automatic?'block':'none';if(automatic)queueState(state)}}).catch(()=>{});
  chrome.storage.onChanged.addListener((changes,area)=>{if(area!=='local')return;if(changes.lifetimeMethod){lifetimeMethod=changes.lifetimeMethod.newValue;for(const state of states)if(state.data)updateInline(state.id,state.data);if(host?.isConnected&&currentID)analyze(currentID)}if(!changes.automaticMetrics)return;automatic=changes.automaticMetrics.newValue!==false;if(automatic)suspended=false;for(const state of states){state.host.style.display=automatic?'block':'none';if(automatic){state.failed=false;queueState(state)}}});
- window.addEventListener('niche-lab-public-review-response',event=>{const id=String(event.detail?.id||''),count=event.detail?.count;if(!/^\d+$/.test(id)||!(count===null||Number.isSafeInteger(count)&&count>=0))return;for(const state of states)if(state.id===id){state.publicReviewCount=count;state.publicReviewLoaded=true;state.publicReviewPending=false;if(state.data)updateInline(id,state.data)}});
+ window.addEventListener('niche-lab-public-review-response',event=>{const id=String(event.detail?.id||''),count=event.detail?.count;if(!/^\d+$/.test(id)||!(count===null||Number.isSafeInteger(count)&&count>=0))return;for(const state of states)if(state.id===id){state.publicReviewCount=count;state.publicReviewLoaded=true;state.publicReviewPending=false;if(state.data)updateInline(id,state.data)}if(host?.isConnected&&lastListingData&&String(currentID)===id)render(lastListingData,id)});
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden'){for(const state of states)if(state.visible){if(state.loadedAt&&Date.now()-state.loadedAt>=300000)state.done=false;queueState(state)}pump()}});
  let timer=null;function scheduleMount(){if(timer)return;timer=setTimeout(()=>{timer=null;mountButtons();refreshPublicReviewCount()},400)}
  new MutationObserver(scheduleMount).observe(document.body||document.documentElement,{childList:true,subtree:true});mountButtons();refreshPublicReviewCount();

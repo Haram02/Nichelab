@@ -33,11 +33,12 @@ export function publicListingReviewCount(html,id){
   try{
    const data=JSON.parse(script[1]);
    for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
-    if(item?.['@type']!=='Product'||typeof item.url!=='string')continue;
+    const type=item?.['@type'];
+    if(!(type==='Product'||Array.isArray(type)&&type.includes('Product'))||typeof item.url!=='string')continue;
     const url=new URL(item.url);
     const listingID=url.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?listing\/(\d+)(?:\/|$)/i)?.[1];
     if(url.origin!=='https://www.etsy.com'||listingID!==String(id))continue;
-    const count=item.aggregateRating?.reviewCount;
+    const count=item.aggregateRating==null?0:item.aggregateRating.reviewCount;
     if(salesInt(count))counts.add(count);
    }
   }catch{continue}

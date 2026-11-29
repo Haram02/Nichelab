@@ -21,7 +21,7 @@ test('search card uses its declared listing identity even when nested links poin
 });
 test('visible listing review total accepts the item-review section only',()=>{
  const section={textContent:'Reviews for this item 4.9 (1,234 reviews)',parentElement:null};
- const heading={parentElement:section};
+ const heading={textContent:'Reviews for this item',parentElement:section};
  assert.equal(core.visiblePageReviewCount({querySelector:selector=>selector==='[data-reviews-section-heading]'?heading:null}),1234);
  assert.equal(core.visiblePageReviewCount({querySelector:()=>null}),null);
 });
@@ -88,4 +88,38 @@ test('search cards update after their public listing review total is loaded',asy
  const html=page.roots.map(root=>root.innerHTML).join('');
  assert.match(html,/82 reviews × 4/);
  assert.match(html,/<strong>470<\/strong>/);
+});
+
+test('listing with no item reviews never falls back to the shop review total',()=>{
+ const el=(textContent,parentElement=null)=>({textContent,parentElement});
+ // Item section is empty; its ancestor also holds the shop block "(1,234 reviews)".
+ const outer=el('Reviews for this shop 4.9 (1,234 reviews)');
+ const itemSection=el('Reviews for this item',outer);
+ const heading={textContent:'Reviews for this item',parentElement:itemSection};
+ const root={querySelector:s=>s==='[data-reviews-section-heading]'?heading:null};
+ assert.equal(core.visiblePageReviewCount(root),null);
+ // Two different totals in reach is ambiguous, so no count is returned.
+ const mixed=el('Reviews for this item (3 reviews) (1,234 reviews)');
+ assert.equal(core.visiblePageReviewCount({querySelector:()=>({...heading,parentElement:mixed})}),null);
+ // The genuine item total still works.
+ const item=el('Reviews for this item 4.9 (36 reviews)');
+ assert.equal(core.visiblePageReviewCount({querySelector:()=>({...heading,parentElement:item})}),36);
+});
+
+test('matching product with no rating suppresses estimates even when the server returns a sales figure',async()=>{
+ const pageReviews=[{textContent:JSON.stringify({'@type':'Product',url:'https://www.etsy.com/listing/123'})}];
+ const listing=await mount({listing:true,pageReviews});
+ const search=await mount();
+ search.window.dispatchEvent({type:'niche-lab-public-review-response',detail:{id:'123',count:0}});
+ for(const page of [listing,search]){
+  const html=page.roots.map(root=>root.innerHTML).join('');
+  assert.match(html,/<small>Est. lifetime sales<\/small><strong>—<\/strong>/);
+  assert.match(html,/Etsy shows zero item reviews/);
+ }
+ const stale=structuredClone(data);
+ stale.sales_estimate.inputs.listing_all_reviews=0;
+ const selected=core.selectModel(stale);
+ assert.equal(selected.lifetime,null);
+ assert.equal(selected.days_7,null);
+ assert.equal(selected.days_30,null);
 });
