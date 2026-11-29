@@ -21,3 +21,33 @@ test('known shop totals cap both lifetime alternatives and mark thin evidence',(
 test('optional shop diagnostic failure does not suppress listing-review baseline',async()=>{const m=await getSalesEstimate({listing:{listing_id:1,num_favorers:349},shop:{shop_id:2,transaction_sold_count:882},client:{get:async p=>{if(p.startsWith('shops/'))throw Error('403');return{count:22,results:[]}}}});assert.equal(m.lifetime.estimate,175);assert.equal(m.comparisons.user_formula.uncapped_estimate,175.25);assert.match(m.diagnostic_warning,/403/)});
 
 test('approved favorite formula is the default and review-only remains selectable',()=>{const m=buildSalesEstimate({...input,listing_all_reviews:36,listing_favorites:568});assert.equal(m.lifetime.estimate,286);assert.equal(m.comparisons.reviews_only.estimate,144);assert.equal(m.days_30.estimate,40);assert.equal(m.active_method,'reviews_plus_favorites');const own=buildSalesEstimate({...input,listing_all_reviews:1,listing_reviews_7d:0,listing_reviews_30d:0,listing_favorites:10});assert.equal(own.lifetime.estimate,7)});
+
+test('public item totals correct API undercounts, including a false zero',async()=>{
+ for(const [id,visible,api] of [[1668784977,82,8],[806911999,42,0]]){
+  const html='<script type="application/ld+json">'+JSON.stringify({
+   '@type':'Product',url:'https://www.etsy.com/listing/'+id,aggregateRating:{reviewCount:visible}
+  })+'</script>';
+  const m=await getSalesEstimate({listing:{listing_id:id,num_favorers:0},client:{
+   getPublicListingHTML:async()=>html,get:async()=>({count:api})
+  }});
+  assert.equal(m.inputs.listing_all_reviews,visible);
+  assert.equal(m.lifetime.estimate,visible*4);
+  assert.equal(m.days_7.estimate,null);
+  assert.equal(m.days_30.estimate,null);
+  assert.match(m.reason,/totals differ/);
+ }
+});
+
+test('other listing metadata cannot override the API, and matching counts retain recent estimates',async()=>{
+ for(const pageID of [1,2]){
+  const html='<script type="application/ld+json">'+JSON.stringify({
+   '@type':'Product',url:'https://www.etsy.com/listing/'+pageID,aggregateRating:{reviewCount:10}
+  })+'</script>';
+  const model=await getSalesEstimate({listing:{listing_id:1,num_favorers:0},client:{
+   getPublicListingHTML:async()=>html,get:async path=>({count:path.includes('min_created=')?2:10})
+  }});
+  assert.equal(model.lifetime.estimate,40);
+  assert.equal(model.days_7.estimate,8);
+  assert.match(model.source,pageID===1?/public listing page for lifetime/:/public listing total unverified/);
+ }
+});
