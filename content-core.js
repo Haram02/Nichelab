@@ -13,25 +13,9 @@
    lifetime:(user?model.comparisons?.user_formula:model.comparisons?.reviews_only)||null,
    formula:user?'4 × listing reviews + favorites / 4':'4 × listing reviews'};
  }
- function isProductType(item){
-  const t=item?.['@type'];
-  return t==='Product'||(Array.isArray(t)&&t.includes('Product'));
- }
- function pageReviewCount(scripts,id,listingFromURL){
-  const counts=new Set();
-  for(const script of scripts){
-   try{
-    const data=JSON.parse(script.textContent);
-    for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
-     if(!isProductType(item)||typeof item.url!=='string'||listingFromURL(item.url)!==String(id))continue;
-     const count=item.aggregateRating==null?0:item.aggregateRating.reviewCount;
-     if(Number.isSafeInteger(count)&&count>=0)counts.add(count);
-    }
-   }catch{continue}
-  }
-  return counts.size===1?counts.values().next().value:null;
- }
  function visiblePageReviewCount(root){
+  const firstReviewHeading=root.querySelector('[data-appears-component-name="listing_page_reviews_container_top"] h2');
+  if(/^Be the first to review this item[.!]?$/i.test(firstReviewHeading?.textContent.trim()||''))return 0;
   const heading=root.querySelector('[data-reviews-section-heading]');
   const headingText=(heading?.textContent||'').trim();
   const itemHeading=/^reviews?\s+(?:for|of)\s+this\s+item\b/i;
@@ -82,5 +66,5 @@
   const source=model.source?.startsWith('Etsy API listing reviews')?' Etsy API count; public total unverified.':'';
   return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).${source}`;
  }
- globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,visiblePageReviewCount,withPageReviewCount};
+ globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,visiblePageReviewCount,withPageReviewCount};
 })();

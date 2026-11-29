@@ -26,7 +26,7 @@ test('public item totals correct API undercounts, including a false zero',async(
  for(const [id,visible,api] of [[1668784977,82,8],[806911999,42,0]]){
   const html='<script type="application/ld+json">'+JSON.stringify({
    '@type':'Product',url:'https://www.etsy.com/listing/'+id,aggregateRating:{reviewCount:visible}
-  })+'</script>';
+  })+'</script><h2 data-reviews-section-heading>Reviews for this item</h2>Item average ('+visible+' reviews)';
   const m=await getSalesEstimate({listing:{listing_id:id,num_favorers:0},client:{
    getPublicListingHTML:async()=>html,get:async()=>({count:api,results:api?[{listing_id:id}]:[]})
   }});
@@ -42,7 +42,7 @@ test('other listing metadata cannot override the API, and matching counts retain
  for(const pageID of [1,2]){
   const html='<script type="application/ld+json">'+JSON.stringify({
    '@type':'Product',url:'https://www.etsy.com/listing/'+pageID,aggregateRating:{reviewCount:10}
-  })+'</script>';
+  })+'</script><h2 data-reviews-section-heading>Reviews for this item</h2>Item average (10 reviews)';
   const model=await getSalesEstimate({listing:{listing_id:1,num_favorers:0},client:{
    getPublicListingHTML:async()=>html,get:async path=>({count:path.includes('min_created=')?2:10,results:[{listing_id:1}]})
   }});
@@ -62,4 +62,17 @@ test('a positive count backed by shop or unscoped reviews cannot yield listing s
   assert.equal(model.days_7.estimate,null);
   assert.match(model.reason,/did not return a review for this listing/);
  }
+});
+
+test('Etsy zero-review markup overrides shop ratings embedded in Product metadata',async()=>{
+ const id=4584021759;
+ const html=`<script type="application/ld+json">{"@type":"Product","url":"https://www.etsy.com/listing/${id}","aggregateRating":{"reviewCount":9716}}</script>
+  <div data-appears-component-name="listing_page_reviews_container_top">
+   <div><h2>Be the first to review this item</h2><p>No reviews yet. See what customers say about other items from this shop.</p></div>
+  </div>`;
+ const model=await getSalesEstimate({listing:{listing_id:id,num_favorers:13},client:{
+  getPublicListingHTML:async()=>html,get:async()=>{throw Error('No API request should be needed')}
+ }});
+ assert.equal(model.inputs.listing_all_reviews,0);
+ assert.equal(model.lifetime.estimate,null);
 });

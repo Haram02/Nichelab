@@ -26,7 +26,7 @@ test('visible listing review total accepts the item-review section only',()=>{
  assert.equal(core.visiblePageReviewCount({querySelector:()=>null}),null);
 });
 // Run the real content script with a small DOM fixture, not a browser emulator.
-async function mount({listing=false,method='reviews_plus_favorites',duplicate=false,pageReviews=[],itemReviewHeading=null}={}){
+async function mount({listing=false,method='reviews_plus_favorites',duplicate=false,pageReviews=[],itemReviewHeading=null,firstReviewHeading=null}={}){
  const roots=[],elements=new Map(),requests=[];let receive,changed,resolveSettings;
  const settings=new Promise(r=>{resolveSettings=r});
  function element(){return{style:{},dataset:{},isConnected:true,append(){},remove(){this.isConnected=false},getAttribute(){return null},closest(){return null},querySelector(){return null},attachShadow(){const button={addEventListener(){}};const root={innerHTML:'',querySelector:()=>button,getElementById:()=>button};roots.push(root);return root}}}
@@ -36,7 +36,7 @@ async function mount({listing=false,method='reviews_plus_favorites',duplicate=fa
  nested.getAttribute=card.getAttribute;
  const nestedAnchor={...anchor,closest:s=>s==='[data-listing-id]'?nested:null};
  const title={insertAdjacentElement:(where,node)=>elements.set(node.id,node)};
- const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:selector=>selector==='[data-reviews-section-heading]'?itemReviewHeading:title,querySelectorAll:selector=>selector.startsWith('script')?pageReviews:duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
+ const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:selector=>selector==='[data-reviews-section-heading]'?itemReviewHeading:selector.includes('listing_page_reviews_container_top')?firstReviewHeading:title,querySelectorAll:selector=>selector.startsWith('script')?pageReviews:duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
  const chrome={runtime:{id:'test',sendMessage:async m=>{requests.push(m);return{ok:true,data}},onMessage:{addListener:f=>{receive=f}}},storage:{local:{get:()=>settings},onChanged:{addListener:f=>{changed=f}}}};
  const listeners=new Map(),window={addEventListener:(type,listener)=>listeners.set(type,listener),dispatchEvent:event=>{listeners.get(event.type)?.(event)}};
  const context=vm.createContext({document,chrome,window,CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail}},location:{href:listing?'https://www.etsy.com/listing/123/item':'https://www.etsy.com/search?q=item'},URL,Date,console,setTimeout,setInterval:()=>{},IntersectionObserver:class{constructor(f){this.f=f}observe(target){this.f([{target,isIntersecting:true}])}unobserve(){}},MutationObserver:class{observe(){}}});
@@ -69,12 +69,13 @@ test('one inline panel per listing and the published date appears in the panel',
  }
 });
 
-test('open Etsy listing corrects the server count using matching product metadata',async()=>{
+test('open Etsy listing corrects the server count using the item review header',async()=>{
  const metadata=(id,count)=>({textContent:JSON.stringify({
   '@type':'Product',url:'https://www.etsy.com/listing/'+id,aggregateRating:{reviewCount:count}
  })});
  const pageReviews=[metadata(999,42),metadata(123,82)];
- const listing=await mount({listing:true,pageReviews});
+ const itemReviewHeading={textContent:'Reviews for this item',parentElement:{textContent:'Reviews for this item · Item average (82 reviews)'}};
+ const listing=await mount({listing:true,pageReviews,itemReviewHeading});
  const listingHTML=listing.roots.map(root=>root.innerHTML).join('');
  assert.match(listingHTML,/82 reviews × 4/);
  assert.match(listingHTML,/<strong>470<\/strong>/);
@@ -106,9 +107,9 @@ test('listing with no item reviews never falls back to the shop review total',()
  assert.equal(core.visiblePageReviewCount({querySelector:()=>({...heading,parentElement:item})}),36);
 });
 
-test('matching product with no rating suppresses estimates even when the server returns a sales figure',async()=>{
- const pageReviews=[{textContent:JSON.stringify({'@type':'Product',url:'https://www.etsy.com/listing/123'})}];
- const listing=await mount({listing:true,pageReviews});
+test('unreviewed item heading suppresses estimates even when metadata and the server report a sales figure',async()=>{
+ const pageReviews=[{textContent:JSON.stringify({'@type':'Product',url:'https://www.etsy.com/listing/123',aggregateRating:{reviewCount:9716}})}];
+ const listing=await mount({listing:true,pageReviews,firstReviewHeading:{textContent:'Be the first to review this item'}});
  const search=await mount();
  search.window.dispatchEvent({type:'niche-lab-public-review-response',detail:{id:'123',count:0}});
  for(const page of [listing,search]){

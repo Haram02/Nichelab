@@ -28,7 +28,7 @@ export function buildSalesEstimate(input){
  return{...base,status:'experimental',reason:input.recent_review_warning??null,comparisons,lifetime:comparisons.user_formula||salesEmpty('Favorites are unavailable for the selected formula.'),days_7:days7,days_30:days30,review_activity_trend:trend};
 }
 export function publicListingReviewCount(html,id){
- const counts=new Set();
+ let matchingProduct=false;
  for(const script of html.matchAll(/<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
   try{
    const data=JSON.parse(script[1]);
@@ -37,12 +37,20 @@ export function publicListingReviewCount(html,id){
     if(!(type==='Product'||Array.isArray(type)&&type.includes('Product'))||typeof item.url!=='string')continue;
     const url=new URL(item.url);
     const listingID=url.pathname.match(/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?listing\/(\d+)(?:\/|$)/i)?.[1];
-    if(url.origin!=='https://www.etsy.com'||listingID!==String(id))continue;
-    const count=item.aggregateRating==null?0:item.aggregateRating.reviewCount;
-    if(salesInt(count))counts.add(count);
+    if(url.origin==='https://www.etsy.com'&&listingID===String(id))matchingProduct=true;
    }
   }catch{continue}
  }
+ if(!matchingProduct)return null;
+ if(/data-appears-component-name=["']listing_page_reviews_container_top["'][^>]*>(?:(?!<h2\b)[\s\S]){0,1800}<h2\b[^>]*>\s*Be the first to review this item[.!]?\s*<\/h2>/i.test(html))return 0;
+ const header=html.match(/<h2\b[^>]*\bdata-reviews-section-heading\b[^>]*>\s*Reviews for this item\b([^<]*)<\/h2>/i);
+ if(!header)return null;
+ const labelCount=header[1].match(/\(\s*([\d,]+)(?:\s+reviews?)?\s*\)/i);
+ if(labelCount){const count=Number(labelCount[1].replaceAll(',',''));return salesInt(count)?count:null;}
+ const afterHeading=html.slice(header.index+header[0].length,header.index+header[0].length+6000);
+ const ratings=afterHeading.split(/<h[1-6]\b|<div\b[^>]*class=["'][^"']*reviews-header-subratings/i,1)[0];
+ if(!/\bItem average\b/i.test(ratings))return null;
+ const counts=new Set([...ratings.matchAll(/\(([\d,]+)\s+reviews?\)/gi)].map(match=>Number(match[1].replaceAll(',',''))).filter(salesInt));
  return counts.size===1?counts.values().next().value:null;
 }
 export async function getSalesEstimate({listing,shop,client,now=Date.now()}){

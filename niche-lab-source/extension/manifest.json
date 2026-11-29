@@ -26,6 +26,7 @@
         "https://etsy.com/*"
       ],
       "js": [
+        "content-core.js",
         "public-review-fetcher.js"
       ],
       "run_at": "document_start",
