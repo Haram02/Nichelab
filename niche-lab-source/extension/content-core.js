@@ -22,6 +22,16 @@
   }
   return counts.size===1?counts.values().next().value:null;
  }
+ function visiblePageReviewCount(root){
+  const heading=root.querySelector('[data-reviews-section-heading]');
+  for(let section=heading?.parentElement,depth=0;section&&depth<4;section=section.parentElement,depth++){
+   const match=section.textContent.match(/\(([\d,]+)\s+reviews?\)/i);
+   if(!match)continue;
+   const count=Number(match[1].replaceAll(',',''));
+   if(Number.isSafeInteger(count)&&count>=0)return count;
+  }
+  return null;
+ }
  function withPageReviewCount(data,count){
   const model=data.sales_estimate;
   if(!model||count===null||count===model.inputs?.listing_all_reviews)return data;
@@ -55,5 +65,5 @@
   const source=model.source?.startsWith('Etsy API listing reviews')?' Etsy API count; public total unverified.':'';
   return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).${source}`;
  }
- globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,withPageReviewCount};
+ globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,visiblePageReviewCount,withPageReviewCount};
 })();
