@@ -49,10 +49,15 @@ export async function getSalesEstimate({listing,shop,client,now=Date.now()}){
  const cutoff=Math.floor(now/900000)*900,asOf=new Date(cutoff*1000).toISOString();
  const base={shop_sales:shop?.transaction_sold_count,listing_favorites:listing.num_favorers,as_of:asOf,listing_age_days:listing.original_creation_timestamp?Math.max(0,(now/1000-listing.original_creation_timestamp)/86400):null};
 
- async function reviewCount(path,minCreated){
+ async function reviewCount(path,minCreated,expectedListingID){
   const result=await client.get(`${path}?limit=1&max_created=${cutoff}${minCreated?`&min_created=${minCreated}`:''}`,{ttl:900000});
   if(!salesInt(result.count))throw Error('Etsy did not return a valid review count.');
-  if(result.results?.length){const first=result.results[0],created=first.create_timestamp??first.created_timestamp;if(salesInt(created)&&(created>cutoff||(minCreated&&created<minCreated)))throw Error('Review date filter could not be verified.');}
+  const first=result.results?.[0];
+  const created=first?.create_timestamp??first?.created_timestamp;
+  if(salesInt(created)&&(created>cutoff||(minCreated&&created<minCreated)))throw Error('Review date filter could not be verified.');
+  if(expectedListingID!=null&&result.count>0&&String(first?.listing_id)!==String(expectedListingID)){
+   throw Error('Etsy did not return a review for this listing.');
+  }
   return result.count;
  }
  const publicReviewCount=await Promise.resolve().then(async()=>{
@@ -61,14 +66,16 @@ export async function getSalesEstimate({listing,shop,client,now=Date.now()}){
  }).catch(()=>null);
  const reviewCountSource=publicReviewCount===null?'api':'listing_page';
  const evidence={...base,review_count_source:reviewCountSource};
+ if(publicReviewCount===0)return buildSalesEstimate({...evidence,listing_all_reviews:0,listing_reviews_7d:0,listing_reviews_30d:0});
+ const reviewPath=`listings/${listing.listing_id}/reviews`;
  try{
-  const total=await reviewCount(`listings/${listing.listing_id}/reviews`);
+  const total=await reviewCount(reviewPath,undefined,listing.listing_id);
   if(publicReviewCount!==null&&publicReviewCount!==total)return buildSalesEstimate({...evidence,
    listing_all_reviews:publicReviewCount,
    recent_review_warning:'Etsy’s listing page and API review totals differ. Recent estimates are unavailable.'});
   if(total===0)return buildSalesEstimate({...evidence,listing_all_reviews:0,listing_reviews_7d:0,listing_reviews_30d:0});
-  const month=await reviewCount(`listings/${listing.listing_id}/reviews`,cutoff-30*86400);
-  const week=await reviewCount(`listings/${listing.listing_id}/reviews`,cutoff-7*86400);
+  const month=await reviewCount(reviewPath,cutoff-30*86400,listing.listing_id);
+  const week=await reviewCount(reviewPath,cutoff-7*86400,listing.listing_id);
   // Retained only to explain the previous formula. This count never controls
   // the active review-multiplier estimate and its failure cannot break it.
   let shopReviews=null,diagnosticWarning=null;

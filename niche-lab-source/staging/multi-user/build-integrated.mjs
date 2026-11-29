@@ -3,7 +3,7 @@ import {zipFiles} from './integration/zip.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../..'),out=path.join(here,'integrated-public');
 fs.mkdirSync(out,{recursive:true});
 const origin='https://niche-lab-account-staging.darharam24.workers.dev';
-const memberVersion='1.4.4';
+const memberVersion='1.4.5';
 const files=[];for(const name of fs.readdirSync(path.join(root,'extension'))){if(!/\.(js|json|html|md)$/.test(name))continue;let text=fs.readFileSync(path.join(root,'extension',name),'utf8').replaceAll('https://etsy-niche-lab-personal.jovialghost256.chatgpt.site',origin).replaceAll(/1\.3\.[23]/g,memberVersion);if(name==='bridge.js'){
  text=text.replace("const r=await request('/api/status');return r.ok?{ok:true}:r","const r=await request('/api/session');return r.ok?{ok:true,user_id:r.data.user.id}:r");
  text=text.replace("return request('/api/extension/metrics?id='+encodeURIComponent(message.listing_id));","const result=await request('/api/extension/metrics?id='+encodeURIComponent(message.listing_id));if(!result.ok)return result;const current=await request('/api/session');if(!current.ok||current.data.user.id!==result.data.account_id)return {ok:false,code:'LOGIN',error:'Account changed. Reload Etsy metrics.'};return result;");

@@ -3,8 +3,10 @@
  const defaultMethod='reviews_plus_favorites';
  function selectModel(data,method=defaultMethod){
   const model=data?.sales_estimate;if(!model)return null;
-  if(model.inputs?.listing_all_reviews===0){
-   return {...model,lifetime:null,days_7:null,days_30:null,reason:'Etsy shows zero item reviews.'};
+  const reviews=model.inputs?.listing_all_reviews;
+  if(!Number.isSafeInteger(reviews)||reviews<=0){
+   const reason=reviews===0?'Etsy shows zero item reviews.':model.reason;
+   return {...model,lifetime:null,days_7:null,days_30:null,reason};
   }
   const user=method!=='reviews_only';
   return {...model,active_method:user?defaultMethod:'reviews_only',
@@ -31,12 +33,15 @@
  }
  function visiblePageReviewCount(root){
   const heading=root.querySelector('[data-reviews-section-heading]');
-  if(!heading||!/reviews?\s+(?:for|of)\s+this\s+item/i.test(heading.textContent||''))return null;
-  const shopBlock=/(?:reviews?\s+(?:for|of)\s+this\s+shop|shop\s+reviews?)/i;
-  // Stay inside the item-review section. Climbing higher reaches the shop-review block,
-  // which is how a listing with no reviews ended up showing the shop's total.
+  const headingText=(heading?.textContent||'').trim();
+  const itemHeading=/^reviews?\s+(?:for|of)\s+this\s+item\b/i;
+  const noItemReviews=/\b(?:no reviews? (?:for (?:this|the) (?:item|listing)|yet)|(?:this|the) (?:item|listing) (?:has no reviews?|hasn['’]t been reviewed))\b/i;
+  if(/^(?:this|the) (?:item|listing) (?:has no reviews?|hasn['’]t been reviewed)|^no reviews? for (?:this|the) (?:item|listing)/i.test(headingText))return 0;
+  if(!itemHeading.test(headingText))return null;
+  if(/\(\s*0(?:\s+reviews?)?\s*\)/i.test(headingText))return 0;
   const text=heading.parentElement?.textContent||'';
-  if(shopBlock.test(text))return null;
+  if(/(?:reviews?\s+(?:for|of)\s+this\s+shop|shop\s+reviews?)/i.test(text))return null;
+  if(noItemReviews.test(text))return 0;
   const counts=new Set();
   for(const match of text.matchAll(/\(([\d,]+)\s+reviews?\)/gi)){
    const count=Number(match[1].replaceAll(',',''));

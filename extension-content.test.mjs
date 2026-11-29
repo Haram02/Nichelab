@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 await import('./extension/content-core.js');
 const core=globalThis.NicheLabContent;
-const data={listing:{listing_id:123,title:'Example',favorites:568,published_at:'2024-11-24T00:00:00.000Z'},weekly:{},sales_estimate:{as_of:'2026-11-19T00:00:00Z',inputs:{listing_all_reviews:36,listing_favorites:568},comparisons:{user_formula:{estimate:286},reviews_only:{estimate:144}},days_7:{estimate:4},days_30:{estimate:8}}};
+const data={listing:{listing_id:123,title:'Example',favorites:568,shop_sales:4589,published_at:'2024-11-24T00:00:00.000Z'},weekly:{},sales_estimate:{as_of:'2026-11-19T00:00:00Z',inputs:{listing_all_reviews:36,listing_favorites:568},comparisons:{user_formula:{estimate:286},reviews_only:{estimate:144}},days_7:{estimate:4},days_30:{estimate:8}}};
 test('all surfaces select the approved comparison, preserve raw data and display arithmetic',()=>{
  const before=JSON.stringify(data);
  for(const method of ['reviews_plus_favorites','reviews_only']){
@@ -26,7 +26,7 @@ test('visible listing review total accepts the item-review section only',()=>{
  assert.equal(core.visiblePageReviewCount({querySelector:()=>null}),null);
 });
 // Run the real content script with a small DOM fixture, not a browser emulator.
-async function mount({listing=false,method='reviews_plus_favorites',duplicate=false,pageReviews=[]}={}){
+async function mount({listing=false,method='reviews_plus_favorites',duplicate=false,pageReviews=[],itemReviewHeading=null}={}){
  const roots=[],elements=new Map(),requests=[];let receive,changed,resolveSettings;
  const settings=new Promise(r=>{resolveSettings=r});
  function element(){return{style:{},dataset:{},isConnected:true,append(){},remove(){this.isConnected=false},getAttribute(){return null},closest(){return null},querySelector(){return null},attachShadow(){const button={addEventListener(){}};const root={innerHTML:'',querySelector:()=>button,getElementById:()=>button};roots.push(root);return root}}}
@@ -36,7 +36,7 @@ async function mount({listing=false,method='reviews_plus_favorites',duplicate=fa
  nested.getAttribute=card.getAttribute;
  const nestedAnchor={...anchor,closest:s=>s==='[data-listing-id]'?nested:null};
  const title={insertAdjacentElement:(where,node)=>elements.set(node.id,node)};
- const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:()=>title,querySelectorAll:selector=>selector.startsWith('script')?pageReviews:duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
+ const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:selector=>selector==='[data-reviews-section-heading]'?itemReviewHeading:title,querySelectorAll:selector=>selector.startsWith('script')?pageReviews:duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
  const chrome={runtime:{id:'test',sendMessage:async m=>{requests.push(m);return{ok:true,data}},onMessage:{addListener:f=>{receive=f}}},storage:{local:{get:()=>settings},onChanged:{addListener:f=>{changed=f}}}};
  const listeners=new Map(),window={addEventListener:(type,listener)=>listeners.set(type,listener),dispatchEvent:event=>{listeners.get(event.type)?.(event)}};
  const context=vm.createContext({document,chrome,window,CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail}},location:{href:listing?'https://www.etsy.com/listing/123/item':'https://www.etsy.com/search?q=item'},URL,Date,console,setTimeout,setInterval:()=>{},IntersectionObserver:class{constructor(f){this.f=f}observe(target){this.f([{target,isIntersecting:true}])}unobserve(){}},MutationObserver:class{observe(){}}});
@@ -122,4 +122,19 @@ test('matching product with no rating suppresses estimates even when the server 
  assert.equal(selected.lifetime,null);
  assert.equal(selected.days_7,null);
  assert.equal(selected.days_30,null);
+});
+
+test('explicit zero item reviews override a positive metadata count and the shop total is absent',async()=>{
+ const heading={textContent:'Reviews for this item (0)'};
+ heading.parentElement={textContent:'Reviews for this item (0) · Reviews for this shop (4,589 reviews)'};
+ const pageReviews=[{textContent:JSON.stringify({
+  '@type':'Product',url:'https://www.etsy.com/listing/123',aggregateRating:{reviewCount:100}
+ })}];
+ const page=await mount({listing:true,pageReviews,itemReviewHeading:heading});
+ page.receive({type:'NL_SHOW_PANEL'},{id:'test'},()=>{});
+ await new Promise(setImmediate);
+ const html=page.roots.map(root=>root.innerHTML).join('');
+ assert.match(html,/<small>Est. lifetime sales<\/small><strong>—<\/strong>/);
+ assert.match(html,/<small>ESTIMATED LIFETIME SALES<\/small><strong class="unavailable">Insufficient evidence/);
+ assert.doesNotMatch(html,/4,589|SHOP TOTAL SALES|Shop sales · total/);
 });
