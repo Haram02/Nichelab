@@ -26,6 +26,17 @@
         "https://etsy.com/*"
       ],
       "js": [
+        "public-review-fetcher.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.etsy.com/*",
+        "https://etsy.com/*"
+      ],
+      "js": [
         "content-core.js",
         "content.js"
       ],
