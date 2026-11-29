@@ -23,7 +23,8 @@
   return core.visiblePageReviewCount(document);
  }
  function withPublicReviews(data,id,cardReviewCount=null){
-  const count=listingFromURL(location.href)===String(id)?publicReviewCount(id):cardReviewCount;
+  const pageCount=listingFromURL(location.href)===String(id)?publicReviewCount(id):null;
+  const count=pageCount!==null?pageCount:cardReviewCount;
   return core.withPageReviewCount(data,count);
  }
  function chosen(data){return core.selectModel(data,lifetimeMethod)}
@@ -81,7 +82,10 @@
    }
   }
   for(const [id,card] of cards){
-   let badge=card.querySelector(':scope > [data-niche-lab-badge]');if(badge?.dataset.nicheLabBadge===id)continue;badge?.remove();badge=document.createElement('div');badge.dataset.nicheLabBadge=id;badge.style.cssText='display:block;position:relative;z-index:2;margin:6px 0 10px;';card.append(badge);makeInline(badge,id);
+   let badge=card.querySelector(':scope > [data-niche-lab-badge]');if(badge?.dataset.nicheLabBadge===id)continue;badge?.remove();badge=document.createElement('div');badge.dataset.nicheLabBadge=id;badge.style.cssText='display:block;position:relative;z-index:2;margin:6px 0 10px;';card.append(badge);
+   const seededCount=core.cardReviewCount(card);
+   const cardState=makeInline(badge,id);
+   if(seededCount!==null){cardState.publicReviewCount=seededCount;cardState.publicReviewLoaded=true}
   }
  }
  function refreshPublicReviewCount(){
