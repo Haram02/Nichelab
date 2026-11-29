@@ -38,10 +38,11 @@ async function mount({listing=false,method='reviews_plus_favorites',duplicate=fa
  const title={insertAdjacentElement:(where,node)=>elements.set(node.id,node)};
  const document={visibilityState:'visible',body:{},documentElement:{append:node=>elements.set(node.id,node)},createElement:element,getElementById:id=>elements.get(id),querySelector:()=>title,querySelectorAll:selector=>selector.startsWith('script')?pageReviews:duplicate?[nestedAnchor,anchor]:listing?[]:[anchor],addEventListener(){}};
  const chrome={runtime:{id:'test',sendMessage:async m=>{requests.push(m);return{ok:true,data}},onMessage:{addListener:f=>{receive=f}}},storage:{local:{get:()=>settings},onChanged:{addListener:f=>{changed=f}}}};
- const context=vm.createContext({document,chrome,location:{href:listing?'https://www.etsy.com/listing/123/item':'https://www.etsy.com/search?q=item'},URL,Date,console,setTimeout,setInterval:()=>{},IntersectionObserver:class{constructor(f){this.f=f}observe(target){this.f([{target,isIntersecting:true}])}unobserve(){}},MutationObserver:class{observe(){}}});
+ const listeners=new Map(),window={addEventListener:(type,listener)=>listeners.set(type,listener),dispatchEvent:event=>{listeners.get(event.type)?.(event)}};
+ const context=vm.createContext({document,chrome,window,CustomEvent:class{constructor(type,init){this.type=type;this.detail=init.detail}},location:{href:listing?'https://www.etsy.com/listing/123/item':'https://www.etsy.com/search?q=item'},URL,Date,console,setTimeout,setInterval:()=>{},IntersectionObserver:class{constructor(f){this.f=f}observe(target){this.f([{target,isIntersecting:true}])}unobserve(){}},MutationObserver:class{observe(){}}});
  vm.runInContext(fs.readFileSync('extension/content-core.js','utf8'),context);vm.runInContext(fs.readFileSync('extension/content.js','utf8'),context);
  assert.equal(requests.length,0,'no fetch before preferences load');resolveSettings({automaticMetrics:true,lifetimeMethod:method});await new Promise(setImmediate);
- return{roots,requests,receive,changed};
+ return{roots,requests,receive,changed,window};
 }
 test('real search and listing renderers agree after saved preferences load',async()=>{
  for(const method of ['reviews_plus_favorites','reviews_only']){
@@ -80,4 +81,11 @@ test('open Etsy listing corrects the server count using matching product metadat
  assert.match(listingHTML,/Recent estimates are unavailable/);
  const search=await mount({pageReviews});
  assert.match(search.roots.map(root=>root.innerHTML).join(''),/36 reviews × 4/);
+});
+test('search cards update after their public listing review total is loaded',async()=>{
+ const page=await mount();
+ page.window.dispatchEvent({type:'niche-lab-public-review-response',detail:{id:'123',count:82}});
+ const html=page.roots.map(root=>root.innerHTML).join('');
+ assert.match(html,/82 reviews × 4/);
+ assert.match(html,/<strong>470<\/strong>/);
 });
