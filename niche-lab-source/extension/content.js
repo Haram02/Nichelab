@@ -14,8 +14,13 @@
  const settingsReady=chrome.storage.local.get({automaticMetrics:true,lifetimeMethod:core.defaultMethod});
  let detectedListingReviewCount=null,lastListingData=null;
  function publicReviewCount(id){
-  const metadataCount=core.pageReviewCount(document.querySelectorAll('script[type="application/ld+json"]'),id,listingFromURL);
-  return metadataCount??core.visiblePageReviewCount(document);
+  const scripts=document.querySelectorAll('script[type="application/ld+json"]');
+  const metadataCount=core.pageReviewCount(scripts,id,listingFromURL);
+  if(metadataCount!==null)return metadataCount;
+  // Listing is declared but has no rating (no item reviews): keep the server's verified count,
+  // never read page text that may belong to the shop.
+  if(core.pageHasListingProduct(scripts,id,listingFromURL))return null;
+  return core.visiblePageReviewCount(document);
  }
  function withPublicReviews(data,id,cardReviewCount=null){
   const count=listingFromURL(location.href)===String(id)?publicReviewCount(id):cardReviewCount;

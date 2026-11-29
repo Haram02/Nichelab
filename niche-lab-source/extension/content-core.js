@@ -22,13 +22,35 @@
   }
   return counts.size===1?counts.values().next().value:null;
  }
+ // True when the page declares this listing as a Product. Etsy omits aggregateRating for
+ // listings with no reviews, so "Product found, no rating" must NOT fall through to page text.
+ function pageHasListingProduct(scripts,id,listingFromURL){
+  for(const script of scripts){
+   try{
+    const data=JSON.parse(script.textContent);
+    for(const item of [data,...(Array.isArray(data?.['@graph'])?data['@graph']:[])]){
+     if(item?.['@type']==='Product'&&typeof item.url==='string'&&listingFromURL(item.url)===String(id))return true;
+    }
+   }catch{continue}
+  }
+  return false;
+ }
  function visiblePageReviewCount(root){
   const heading=root.querySelector('[data-reviews-section-heading]');
-  for(let section=heading?.parentElement,depth=0;section&&depth<4;section=section.parentElement,depth++){
-   const match=section.textContent.match(/\(([\d,]+)\s+reviews?\)/i);
-   if(!match)continue;
-   const count=Number(match[1].replaceAll(',',''));
-   if(Number.isSafeInteger(count)&&count>=0)return count;
+  if(!heading)return null;
+  const shopBlock=/(?:reviews?\s+(?:for|of)\s+this\s+shop|shop\s+reviews?)/i;
+  // Stay inside the item-review section. Climbing higher reaches the shop-review block,
+  // which is how a listing with no reviews ended up showing the shop's total.
+  for(let section=heading.parentElement,depth=0;section&&depth<2;section=section.parentElement,depth++){
+   const text=section.textContent||'';
+   if(shopBlock.test(text))return null;
+   const counts=new Set();
+   for(const m of text.matchAll(/\(([\d,]+)\s+reviews?\)/gi)){
+    const count=Number(m[1].replaceAll(',',''));
+    if(Number.isSafeInteger(count)&&count>=0)counts.add(count);
+   }
+   if(counts.size===1)return counts.values().next().value;
+   if(counts.size>1)return null;
   }
   return null;
  }
@@ -65,5 +87,5 @@
   const source=model.source?.startsWith('Etsy API listing reviews')?' Etsy API count; public total unverified.':'';
   return `${formula} = ${model.lifetime.estimate} (rounded${model.lifetime.capped_by_shop_total?', capped by shop total':''}).${source}`;
  }
- globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,visiblePageReviewCount,withPageReviewCount};
+ globalThis.NicheLabContent={selectModel,matchesListing,cardTarget,evidence,defaultMethod,pageReviewCount,pageHasListingProduct,visiblePageReviewCount,withPageReviewCount};
 })();
